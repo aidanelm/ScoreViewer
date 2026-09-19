@@ -235,9 +235,17 @@ async function load(id, sport, league, team) {
   if (!element) return;
 
   try {
-    const response = await fetch(
-      `${ESPN_API_BASE}/${sport}/${league}/scoreboard`,
-    );
+    // West Chester (team 223) is Division II. ESPN's college-football
+    // scoreboard only returns FBS games unless a groups filter is passed.
+    // groups=35 = Division II/III.
+    const scoreboardUrl =
+      sport === "football" &&
+      league === "college-football" &&
+      String(team) === "223"
+        ? `${ESPN_API_BASE}/${sport}/${league}/scoreboard?groups=35`
+        : `${ESPN_API_BASE}/${sport}/${league}/scoreboard`;
+
+    const response = await fetch(scoreboardUrl);
 
     if (!response.ok) {
       return await loadFromSchedule(id, sport, league, team);
