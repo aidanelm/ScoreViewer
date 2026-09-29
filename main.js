@@ -10,7 +10,7 @@ const ESPN_API_BASE = "https://site.api.espn.com/apis/site/v2/sports";
 const recordCache = new Map();
 
 /**
- * Helper to parse score value regardless of structure returned.
+ * Helper to parse score value regardless of structure returned
  */
 function parseScore(competitor) {
   if (competitor.score === undefined || competitor.score === null) return "—";
@@ -21,7 +21,7 @@ function parseScore(competitor) {
 }
 
 /**
- * Helper to generate status text (Final, Innings, Quarters/Periods).
+ * Helper to generate status text (Final, Innings, Quarters/Periods)
  */
 function getStatusDisplay(status) {
   const state = status?.type?.state;
@@ -51,7 +51,7 @@ function getStatusDisplay(status) {
 }
 
 /**
- * Checks if a given date string matches today's date in local time.
+ * Checks if a given date string matches today's date in local time
  */
 function isToday(dateString) {
   const gameDate = new Date(dateString);
@@ -64,7 +64,7 @@ function isToday(dateString) {
 }
 
 /**
- * Fetches true team record from ESPN's primary team endpoint.
+ * Fetches true team record from ESPN's primary team endpoint
  */
 async function fetchTrueTeamRecord(sport, league, teamId, defaultRecord) {
   if (!teamId) return defaultRecord;
@@ -94,7 +94,7 @@ async function fetchTrueTeamRecord(sport, league, teamId, defaultRecord) {
 }
 
 /**
- * Resolves a team's record cleanly with direct API fallback.
+ * Resolves a team's record cleanly with direct API fallback
  */
 async function resolveTeamRecord(competitor, sport, league) {
   const defaultRecord =
@@ -112,7 +112,7 @@ async function resolveTeamRecord(competitor, sport, league) {
 }
 
 /**
- * Render matchup into DOM target element.
+ * Render matchup into DOM target element
  */
 async function renderGame(element, game, sport, league) {
   const competition = game.competitions?.[0];
@@ -202,18 +202,63 @@ async function renderGame(element, game, sport, league) {
  */
 async function loadFromSchedule(id, sport, league, team) {
   const element = document.getElementById(id);
-  const response = await fetch(
-    `${ESPN_API_BASE}/${sport}/${league}/teams/${team}/schedule`,
-  );
 
-  if (!response.ok) {
-    throw new Error(`Schedule API HTTP ${response.status}`);
+  // Get ESPN's current season information first
+  const baseUrl = `${ESPN_API_BASE}/${sport}/${league}/teams/${team}/schedule`;
+
+  const initialResponse = await fetch(baseUrl);
+
+  if (!initialResponse.ok) {
+    throw new Error(`Schedule API HTTP ${initialResponse.status}`);
   }
 
-  const data = await response.json();
-  const games = data.events || [];
+  const initialData = await initialResponse.json();
+  const seasonYear = initialData.season?.year;
+
+  if (!seasonYear) {
+    throw new Error("Schedule API did not return a season year.");
+  }
+
+  /*
+   * ESPN season types:
+   * 1 = Preseason
+   * 2 = Regular Season
+   * 3 = Postseason
+   *
+   * Checks all three
+   */
+  const seasonTypes = [1, 2, 3];
+  const allGames = [];
+
+  for (const seasonType of seasonTypes) {
+    const url = `${baseUrl}?season=${seasonYear}&seasontype=${seasonType}`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      continue;
+    }
+
+    const data = await response.json();
+    const games = data.events || [];
+
+    allGames.push(...games);
+  }
+
+  // Remove duplicate games and sort chronologically
+  const games = Array.from(
+    new Map(allGames.map((game) => [game.id, game])).values(),
+  );
+  games.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
   const now = Date.now();
 
+  /*
+   * Preference order:
+   * 1. A game currently in progress
+   * 2. The next upcoming game
+   * 3. The most recent completed game
+   */
   const game =
     games.find((g) => g.competitions?.[0]?.status?.type?.state === "in") ||
     games.find((g) => new Date(g.date).getTime() >= now) ||
@@ -228,7 +273,7 @@ async function loadFromSchedule(id, sport, league, team) {
 }
 
 /**
- * Primary loader: Checks today's Scoreboard API first, then falls back to Schedule API.
+ * Primary loader: Checks today's Scoreboard API first, then falls back to Schedule API
  */
 async function load(id, sport, league, team) {
   const element = document.getElementById(id);
@@ -237,7 +282,7 @@ async function load(id, sport, league, team) {
   try {
     // West Chester (team 223) is Division II. ESPN's college-football
     // scoreboard only returns FBS games unless a groups filter is passed.
-    // groups=35 = Division II/III.
+    // groups=35 = Division II/III
     const scoreboardUrl =
       sport === "football" &&
       league === "college-football" &&
