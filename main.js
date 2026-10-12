@@ -1,7 +1,7 @@
 /*
 Author: aidanelm
 File: main.js
-Date: 2026-09-15
+Date: 2026-10-15
 Description: JavaScript functionality for ScoreViewer page.
 Uses Scoreboard API for today's games with Schedule API fallbacks.
 */
@@ -202,74 +202,73 @@ async function renderGame(element, game, sport, league) {
  */
 async function loadFromSchedule(id, sport, league, team) {
   const element = document.getElementById(id);
-
-  // Get ESPN's current season information first
   const baseUrl = `${ESPN_API_BASE}/${sport}/${league}/teams/${team}/schedule`;
 
   const initialResponse = await fetch(baseUrl);
-
   if (!initialResponse.ok) {
     throw new Error(`Schedule API HTTP ${initialResponse.status}`);
   }
 
   const initialData = await initialResponse.json();
-  const seasonYear = initialData.season?.year;
+  let seasonYear = initialData.season?.year;
 
   if (!seasonYear) {
     throw new Error("Schedule API did not return a season year.");
   }
 
-  /*
-   * ESPN season types:
-   * 1 = Preseason
-   * 2 = Regular Season
-   * 3 = Postseason
-   *
-   * Checks all three
-   */
-  const seasonTypes = [1, 2, 3];
-  const allGames = [];
+  const now = Date.now();
+  const seasonTypes = [1, 2, 3]; // Preseason, Regular, Postseason
+  let allGames = [];
 
-  for (const seasonType of seasonTypes) {
-    const url = `${baseUrl}?season=${seasonYear}&seasontype=${seasonType}`;
-
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      continue;
+  // Helper function to fetch and flatten games for a given season year
+  async function fetchSeasonGames(year) {
+    const fetched = [];
+    for (const seasonType of seasonTypes) {
+      const res = await fetch(
+        `${baseUrl}?season=${year}&seasontype=${seasonType}`,
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data.events) fetched.push(...data.events);
+      }
     }
-
-    const data = await response.json();
-    const games = data.events || [];
-
-    allGames.push(...games);
+    return fetched;
   }
 
-  // Remove duplicate games and sort chronologically
-  const games = Array.from(
+  allGames = await fetchSeasonGames(seasonYear);
+
+  // Deduplicate and sort chronologically
+  let games = Array.from(
     new Map(allGames.map((game) => [game.id, game])).values(),
-  );
-  games.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  ).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-  const now = Date.now();
-
-  /*
-   * Preference order:
-   * 1. A game currently in progress
-   * 2. The next upcoming game
-   * 3. The most recent completed game
-   */
-  const game =
+  // Search for active live game or upcoming future game
+  let targetGame =
     games.find((g) => g.competitions?.[0]?.status?.type?.state === "in") ||
-    games.find((g) => new Date(g.date).getTime() >= now) ||
-    games[games.length - 1];
+    games.find((g) => new Date(g.date).getTime() >= now);
 
-  if (!game) {
+  // If all games in seasonYear are in the past, query the next year's schedule
+  if (!targetGame) {
+    const nextSeasonGames = await fetchSeasonGames(seasonYear + 1);
+    const sortedNextGames = Array.from(
+      new Map(nextSeasonGames.map((g) => [g.id, g])).values(),
+    ).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+    // Pick the first game (Game 1 / Opening Day) of the upcoming season
+    targetGame = sortedNextGames[0];
+  }
+
+  // Fallback: If no future season exists yet, display the last completed game
+  if (!targetGame) {
+    targetGame = games[games.length - 1];
+  }
+
+  if (!targetGame) {
     element.textContent = "No games.";
     return;
   }
 
-  await renderGame(element, game, sport, league);
+  await renderGame(element, targetGame, sport, league);
 }
 
 /**
