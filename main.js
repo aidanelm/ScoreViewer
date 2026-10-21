@@ -66,26 +66,71 @@ function isToday(dateString) {
 /**
  * Fetches true team record from ESPN's primary team endpoint
  */
+
 async function fetchTrueTeamRecord(sport, league, teamId, defaultRecord) {
   if (!teamId) return defaultRecord;
 
   const cacheKey = `${sport}-${league}-${teamId}`;
-  if (recordCache.has(cacheKey)) return recordCache.get(cacheKey);
+
+  if (recordCache.has(cacheKey)) {
+    return recordCache.get(cacheKey);
+  }
 
   try {
-    const res = await fetch(
-      `${ESPN_API_BASE}/${sport}/${league}/teams/${teamId}`,
-    );
-    if (!res.ok) return defaultRecord;
+    const isMLB = sport === "baseball" && league === "mlb";
+
+    let url;
+
+    if (isMLB) {
+      // ESPN Core API uses numeric MLB team IDs
+      const mlbTeamIds = {
+        phi: 22,
+      };
+
+      const coreTeamId = mlbTeamIds[String(teamId).toLowerCase()];
+
+      if (!coreTeamId) {
+        throw new Error(`No MLB Core API ID configured for ${teamId}`);
+      }
+
+      const season = new Date().getFullYear();
+
+      url =
+        `https://sports.core.api.espn.com/v2/sports/baseball/` +
+        `leagues/mlb/seasons/${season}/types/2/teams/` +
+        `${coreTeamId}/record`;
+    } else {
+      // Preserve the working schedule endpoint for other sports
+      url = `${ESPN_API_BASE}/${sport}/${league}/teams/` + `${teamId}/schedule`;
+    }
+
+    const res = await fetch(url);
+
+    if (!res.ok) {
+      throw new Error(`Record API HTTP ${res.status}`);
+    }
 
     const data = await res.json();
-    const summary =
-      data.team?.record?.items?.[0]?.summary || data.team?.recordSummary;
+
+    let summary;
+
+    if (isMLB) {
+      // Core API returns record items directly at the root
+      summary = data.items?.find((item) => item.type === "total")?.summary;
+    } else {
+      summary =
+        data.team?.record?.items?.find((item) => item.type === "total")
+          ?.summary ||
+        data.team?.recordSummary ||
+        data.team?.record?.items?.[0]?.summary;
+    }
 
     if (summary && summary !== "0-0" && summary !== "0-0-0") {
       recordCache.set(cacheKey, summary);
       return summary;
     }
+
+    console.warn(`No usable record returned for team ${teamId}`, data);
   } catch (err) {
     console.warn(`Record fetch failed for team ${teamId}:`, err);
   }
