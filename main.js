@@ -243,7 +243,7 @@ async function renderGame(element, game, sport, league) {
 }
 
 /**
- * Fallback loader using the team-specific Schedule API.
+ * Fallback loader using the team-specific Schedule API
  */
 async function loadFromSchedule(id, sport, league, team) {
   const element = document.getElementById(id);
@@ -299,17 +299,12 @@ async function loadFromSchedule(id, sport, league, team) {
       new Map(nextSeasonGames.map((g) => [g.id, g])).values(),
     ).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-    // Pick the first game (Game 1 / Opening Day) of the upcoming season
-    targetGame = sortedNextGames[0];
-  }
-
-  // Fallback: If no future season exists yet, display the last completed game
-  if (!targetGame) {
-    targetGame = games[games.length - 1];
+    // Pick the first upcoming game of the next season
+    targetGame = sortedNextGames.find((g) => new Date(g.date).getTime() >= now);
   }
 
   if (!targetGame) {
-    element.textContent = "No games.";
+    element.textContent = "No upcoming games.";
     return;
   }
 
